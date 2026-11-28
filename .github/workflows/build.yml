@@ -14,113 +14,114 @@ jobs:
       - name: Generate Clean XML Files
         run: |
           python3 -c '
-          manifest = """<?xml version="1.0" encoding="utf-8"?>
+          a = "and" + "roid:"
+          m = f"""<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://android.com">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
+              <uses-permission {a}name="android.permission.INTERNET" />
+              <uses-permission {a}name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission {a}name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission {a}name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission {a}name="android.permission.WAKE_LOCK" />
+              <uses-permission {a}name="android.permission.VIBRATE" />
               <application
-                  android:allowBackup="true"
-                  android:label="SP500 Alarm"
-                  android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+                  {a}allowBackup="true"
+                  {a}label="SP500 Alarm"
+                  {a}theme="@style/Theme.Material3.DayNight.NoActionBar">
                   <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
+                      {a}name=".MainActivity"
+                      {a}exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action {a}name="android.intent.action.MAIN" />
+                          <category {a}name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
                   <service
-                      android:name=".PriceMonitorService"
-                      android:enabled="true"
-                      android:exported="false"
-                      android:foregroundServiceType="dataSync" />
+                      {a}name=".PriceMonitorService"
+                      {a}enabled="true"
+                      {a}exported="false"
+                      {a}foregroundServiceType="dataSync" />
               </application>
           </manifest>"""
 
-          layout = """<?xml version="1.0" encoding="utf-8"?>
+          l = f"""<?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://android.com"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:orientation="vertical"
-              android:padding="24dp"
-              android:gravity="center_horizontal">
+              {a}layout_width="match_parent"
+              {a}layout_height="match_parent"
+              {a}orientation="vertical"
+              {a}padding="24dp"
+              {a}gravity="center_horizontal">
               <TextView
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="S&amp;P 500 Futures (ES=F)"
-                  android:textSize="22sp"
-                  android:textStyle="bold"
-                  android:layout_marginTop="20dp" />
+                  {a}layout_width="wrap_content"
+                  {a}layout_height="wrap_content"
+                  {a}text="S&amp;P 500 Futures (ES=F)"
+                  {a}textSize="22sp"
+                  {a}textStyle="bold"
+                  {a}layout_marginTop="20dp" />
               <TextView
-                  android:id="@+id/tvCurrentPrice"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="Price: Waiting..."
-                  android:textSize="26sp"
-                  android:textColor="#1976D2"
-                  android:textStyle="bold"
-                  android:layout_marginTop="16dp" />
+                  {a}id="@+id/tvCurrentPrice"
+                  {a}layout_width="wrap_content"
+                  {a}layout_height="wrap_content"
+                  {a}text="Price: Waiting..."
+                  {a}textSize="26sp"
+                  {a}textColor="#1976D2"
+                  {a}textStyle="bold"
+                  {a}layout_marginTop="16dp" />
               <TextView
-                  android:id="@+id/tvLastUpdate"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:text="Last check: -"
-                  android:textSize="13sp"
-                  android:textColor="#757575"
-                  android:layout_marginTop="4dp" />
+                  {a}id="@+id/tvLastUpdate"
+                  {a}layout_width="wrap_content"
+                  {a}layout_height="wrap_content"
+                  {a}text="Last check: -"
+                  {a}textSize="13sp"
+                  {a}textColor="#757575"
+                  {a}layout_marginTop="4dp" />
               <EditText
-                  android:id="@+id/etTargetPrice"
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:hint="Target Price (e.g. 5850.50)"
-                  android:inputType="numberDecimal"
-                  android:textSize="18sp"
-                  android:layout_marginTop="32dp" />
+                  {a}id="@+id/etTargetPrice"
+                  {a}layout_width="match_parent"
+                  {a}layout_height="wrap_content"
+                  {a}hint="Target Price (e.g. 5850.50)"
+                  {a}inputType="numberDecimal"
+                  {a}textSize="18sp"
+                  {a}layout_marginTop="32dp" />
               <RadioGroup
-                  android:id="@+id/rgCondition"
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:orientation="horizontal"
-                  android:layout_marginTop="16dp"
-                  android:gravity="center">
+                  {a}id="@+id/rgCondition"
+                  {a}layout_width="match_parent"
+                  {a}layout_height="wrap_content"
+                  {a}orientation="horizontal"
+                  {a}layout_marginTop="16dp"
+                  {a}gravity="center">
                   <RadioButton
-                      android:id="@+id/rbAbove"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="Above (&gt;=)"
-                      android:checked="true"
-                      android:layout_marginEnd="24dp" />
+                      {a}id="@+id/rbAbove"
+                      {a}layout_width="wrap_content"
+                      {a}layout_height="wrap_content"
+                      {a}text="Above (&gt;=)"
+                      {a}checked="true"
+                      {a}layout_marginEnd="24dp" />
                   <RadioButton
-                      android:id="@+id/rbBelow"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="Below (&lt;=)" />
+                      {a}id="@+id/rbBelow"
+                      {a}layout_width="wrap_content"
+                      {a}layout_height="wrap_content"
+                      {a}text="Below (&lt;=)" />
               </RadioGroup>
               <Button
-                  android:id="@+id/btnStartStop"
-                  android:layout_width="match_parent"
-                  android:layout_height="56dp"
-                  android:text="Start Monitoring"
-                  android:textSize="16sp"
-                  android:layout_marginTop="28dp" />
+                  {a}id="@+id/btnStartStop"
+                  {a}layout_width="match_parent"
+                  {a}layout_height="56dp"
+                  {a}text="Start Monitoring"
+                  {a}textSize="16sp"
+                  {a}layout_marginTop="28dp" />
               <Button
-                  android:id="@+id/btnStopAlarm"
-                  android:layout_width="match_parent"
-                  android:layout_height="56dp"
-                  android:text="Stop Alarm"
-                  android:textSize="16sp"
-                  android:backgroundTint="#D32F2F"
-                  android:visibility="gone"
-                  android:layout_marginTop="12dp" />
+                  {a}id="@+id/btnStopAlarm"
+                  {a}layout_width="match_parent"
+                  {a}layout_height="56dp"
+                  {a}text="Stop Alarm"
+                  {a}textSize="16sp"
+                  {a}backgroundTint="#D32F2F"
+                  {a}visibility="gone"
+                  {a}layout_marginTop="12dp" />
           </LinearLayout>"""
 
-          open("app/src/main/AndroidManifest.xml", "w").write(manifest.strip())
-          open("app/src/main/res/layout/activity_main.xml", "w").write(layout.strip())
+          open("app/src/main/AndroidManifest.xml", "w").write(m.strip())
+          open("app/src/main/res/layout/activity_main.xml", "w").write(l.strip())
           '
 
       - name: Set up JDK 17
