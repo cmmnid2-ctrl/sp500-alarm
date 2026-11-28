@@ -10,7 +10,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="S&amp;P500 선물 알람"
+        android:label="SP500 Alarm"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
         <activity
