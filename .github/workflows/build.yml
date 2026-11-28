@@ -13,8 +13,8 @@ jobs:
 
       - name: Generate Clean XML Files
         run: |
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 -c '
+          manifest = """<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://android.com">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,10 +22,9 @@ jobs:
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.VIBRATE" />
-
               <application
                   android:allowBackup="true"
-                  android:label="S&amp;P500 선물 알람"
+                  android:label="SP500 Alarm"
                   android:theme="@style/Theme.Material3.DayNight.NoActionBar">
                   <activity
                       android:name=".MainActivity"
@@ -41,54 +40,47 @@ jobs:
                       android:exported="false"
                       android:foregroundServiceType="dataSync" />
               </application>
-          </manifest>
-          EOF
+          </manifest>"""
 
-          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          layout = """<?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://android.com"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:orientation="vertical"
               android:padding="24dp"
               android:gravity="center_horizontal">
-
               <TextView
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:text="S&amp;P 500 연속선물 (ES=F)"
+                  android:text="S&amp;P 500 Futures (ES=F)"
                   android:textSize="22sp"
                   android:textStyle="bold"
                   android:layout_marginTop="20dp" />
-
               <TextView
                   android:id="@+id/tvCurrentPrice"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:text="현재가: 대기 중..."
+                  android:text="Price: Waiting..."
                   android:textSize="26sp"
                   android:textColor="#1976D2"
                   android:textStyle="bold"
                   android:layout_marginTop="16dp" />
-
               <TextView
                   android:id="@+id/tvLastUpdate"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
-                  android:text="마지막 확인: -"
+                  android:text="Last check: -"
                   android:textSize="13sp"
                   android:textColor="#757575"
                   android:layout_marginTop="4dp" />
-
               <EditText
                   android:id="@+id/etTargetPrice"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:hint="목표 가격 입력 (예: 5850.50)"
+                  android:hint="Target Price (e.g. 5850.50)"
                   android:inputType="numberDecimal"
                   android:textSize="18sp"
                   android:layout_marginTop="32dp" />
-
               <RadioGroup
                   android:id="@+id/rgCondition"
                   android:layout_width="match_parent"
@@ -96,41 +88,40 @@ jobs:
                   android:orientation="horizontal"
                   android:layout_marginTop="16dp"
                   android:gravity="center">
-
                   <RadioButton
                       android:id="@+id/rbAbove"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:text="상향 돌파 (이상)"
+                      android:text="Above (&gt;=)"
                       android:checked="true"
                       android:layout_marginEnd="24dp" />
-
                   <RadioButton
                       android:id="@+id/rbBelow"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:text="하향 돌파 (이하)" />
+                      android:text="Below (&lt;=)" />
               </RadioGroup>
-
               <Button
                   android:id="@+id/btnStartStop"
                   android:layout_width="match_parent"
                   android:layout_height="56dp"
-                  android:text="감시 시작"
+                  android:text="Start Monitoring"
                   android:textSize="16sp"
                   android:layout_marginTop="28dp" />
-
               <Button
                   android:id="@+id/btnStopAlarm"
                   android:layout_width="match_parent"
                   android:layout_height="56dp"
-                  android:text="알람 소리 끄기"
+                  android:text="Stop Alarm"
                   android:textSize="16sp"
                   android:backgroundTint="#D32F2F"
                   android:visibility="gone"
                   android:layout_marginTop="12dp" />
-          </LinearLayout>
-          EOF
+          </LinearLayout>"""
+
+          open("app/src/main/AndroidManifest.xml", "w").write(manifest.strip())
+          open("app/src/main/res/layout/activity_main.xml", "w").write(layout.strip())
+          '
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
