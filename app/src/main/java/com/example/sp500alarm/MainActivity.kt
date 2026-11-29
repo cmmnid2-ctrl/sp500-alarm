@@ -43,13 +43,15 @@ class MainActivity : AppCompatActivity() {
     private var targetPrice: Double = 0.0
     private var isAbove: Boolean = true
 
-    private val TARGET_URL = "https://google.com"
+    // CME Group 공식 E-Mini S&P 500 선물 페이지
+    private val TARGET_URL = "https://www.cmegroup.com/markets/equities/sp/e-mini-sandp500.html"
 
     private val checkTask = object : Runnable {
         override fun run() {
             if (!isMonitoring) return
-            tvCurrentPrice.text = "페이지 접속 중..."
+            tvCurrentPrice.text = "CME 페이지 접속 중..."
             webView.loadUrl(TARGET_URL)
+            // 1분(60초)마다 반복 실행
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -70,42 +72,44 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                800
-            ).apply { topMargin = 24 }
-            
-            // 화면을 축소해 더 넓은 영역이 한눈에 보이도록 설정
-            setInitialScale(55)
+                950
+            ).apply { topMargin = 20 }
+
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
             settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            
+
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (!isMonitoring) return
 
-                    // 화면을 가리는 하단 고정 검색창/배너 숨기기 + 시세 영역으로 스크롤
-                    view?.evaluateJavascript(
-                        """
-                        (function() {
-                            var fixedEls = document.querySelectorAll('div, footer');
-                            for (var i = 0; i < fixedEls.length; i++) {
-                                var style = window.getComputedStyle(fixedEls[i]);
-                                if (style.position === 'fixed' && parseInt(style.bottom) >= 0) {
-                                    fixedEls[i].style.display = 'none';
-                                }
-                            }
-                            window.scrollTo(0, 120);
-                        })();
-                        """.trimIndent(),
-                        null
-                    )
-
+                    // CME 사이트 시세 테이블 로딩 대기(4초) 후 쿠키 팝업 닫기 및 시세 위치로 스크롤
                     handler.postDelayed({
-                        if (isMonitoring) captureAndRecognizePrice()
-                    }, 3000L)
+                        if (!isMonitoring) return@postDelayed
+                        view?.evaluateJavascript(
+                            """
+                            (function() {
+                                var btn = document.getElementById('onetrust-accept-btn-handler');
+                                if (btn) btn.click();
+                                var table = document.querySelector('table');
+                                if (table) {
+                                    table.scrollIntoView({behavior: 'instant', block: 'center'});
+                                } else {
+                                    window.scrollTo(0, 450);
+                                }
+                            })();
+                            """.trimIndent(),
+                            null
+                        )
+
+                        // 스크롤 반영 후 1.5초 뒤 화면 캡처 및 OCR 실행
+                        handler.postDelayed({
+                            if (isMonitoring) captureAndRecognizePrice()
+                        }, 1500L)
+                    }, 4000L)
                 }
             }
         }
@@ -182,7 +186,7 @@ class MainActivity : AppCompatActivity() {
                     val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     val rawText = visionText.text
 
-                    // S&P 500 선물 가격 형태(예: 7,310.50 또는 7310.50) 추출
+                    // CME 시세 표의 선물 가격 형태(예: 7,310.50 또는 7310.50 등 소수점 2자리 숫자) 추출
                     val matcher = Pattern.compile("([3-9],?[0-9]{3}\\.[0-9]{2})").matcher(rawText)
                     var recognizedPrice: Double? = null
 
@@ -195,7 +199,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (recognizedPrice != null) {
-                        tvCurrentPrice.text = "인식 현재가: $recognizedPrice"
+                        tvCurrentPrice.text = "CME 현재가: $recognizedPrice"
                         tvLastUpdate.text = "마지막 캡처 인식: $timeStr"
 
                         val triggered = if (isAbove) recognizedPrice >= targetPrice else recognizedPrice <= targetPrice
@@ -203,8 +207,7 @@ class MainActivity : AppCompatActivity() {
                             triggerAlarm(recognizedPrice)
                         }
                     } else {
-                        // 디버깅을 위해 인식된 텍스트 일부를 표시
-                        val sample = rawText.replace("\n", " ").take(35)
+                        val sample = rawText.replace("\n", " ").take(45)
                         tvLastUpdate.text = "미인식($timeStr): $sample"
                     }
                 }
@@ -220,7 +223,7 @@ class MainActivity : AppCompatActivity() {
         if (mediaPlayer?.isPlaying == true) return
 
         btnStopAlarm.visibility = View.VISIBLE
-        Toast.makeText(this, "선물 목표가 돌파! 인식가: $currentPrice", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "CME 선물 목표가 돌파! 인식가: $currentPrice", Toast.LENGTH_LONG).show()
 
         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
