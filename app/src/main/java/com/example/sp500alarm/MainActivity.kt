@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
-    // ★ 아래 따옴표 안에 Twelve Data에서 복사한 API 키를 붙여넣으세요 ★
+    // ★ 여기에 Twelve Data API 키(32자리 영문+숫자)를 정확히 입력하세요 ★
     private val API_KEY = "ee9e118058b745939a0e492f5dcd15bc"
 
     private lateinit var tvCurrentPrice: TextView
@@ -123,23 +123,30 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var fetchedPrice: Double? = null
             var lastError = ""
+            val cleanKey = API_KEY.trim()
             val symbols = listOf("ES", "SPX")
 
             for (sym in symbols) {
                 try {
                     val req = Request.Builder()
                         .url("https://twelvedata.com")
+                        .header("Accept", "application/json")
+                        .header("User-Agent", "SP500AlarmApp/1.0")
                         .build()
 
                     client.newCall(req).execute().use { res ->
-                        val body = res.body?.string() ?: ""
-                        val json = JSONObject(body)
-                        if (json.has("price")) {
-                            fetchedPrice = json.getString("price").toDoubleOrNull()
-                        } else if (json.has("message")) {
-                            lastError = json.getString("message").take(30)
+                        val body = res.body?.string()?.trim() ?: ""
+                        if (body.startsWith("{")) {
+                            val json = JSONObject(body)
+                            if (json.has("price")) {
+                                fetchedPrice = json.getString("price").toDoubleOrNull()
+                            } else if (json.has("message")) {
+                                lastError = json.getString("message").take(45)
+                            } else {
+                                lastError = "JSON: ${body.take(40)}"
+                            }
                         } else {
-                            lastError = "HTTP ${res.code}"
+                            lastError = "HTTP ${res.code}: ${body.take(40)}"
                         }
                     }
                 } catch (e: Exception) {
@@ -160,7 +167,7 @@ class MainActivity : AppCompatActivity() {
                         triggerAlarm(currentPrice)
                     }
                 } else {
-                    tvLastUpdate.text = "조회 실패 ($lastError) - $timeStr"
+                    tvLastUpdate.text = "실패 ($lastError) - $timeStr"
                 }
             }
         }.start()
