@@ -146,7 +146,7 @@ recognizer.process(image)
 .addOnSuccessListener { visionText ->
 val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 val rawText = visionText.text
-val matcher = Pattern.compile("([3-9],?[0-9]{3}\.[0-9]{2})").matcher(rawText)
+val matcher = Pattern.compile("([3-9],?[0-9]{3}\\.[0-9]{2})").matcher(rawText)
 var recognizedPrice: Double? = null
 while (matcher.find()) {
 val candidate = matcher.group(1)?.replace(",", "")?.toDoubleOrNull()
