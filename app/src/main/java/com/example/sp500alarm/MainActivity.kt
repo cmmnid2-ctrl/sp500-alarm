@@ -43,15 +43,13 @@ class MainActivity : AppCompatActivity() {
     private var targetPrice: Double = 0.0
     private var isAbove: Boolean = true
 
-    private val TARGET_URL = "https://www.google.com/finance/quote/ESW00:CME_EMINIS?hl=ko"
+    private val TARGET_URL = "https://google.com"
 
     private val checkTask = object : Runnable {
         override fun run() {
             if (!isMonitoring) return
             tvCurrentPrice.text = "페이지 접속 중..."
-            // 1. Google Finance 접속 (새로고침)
             webView.loadUrl(TARGET_URL)
-            // 1분(60초) 뒤 반복 실행
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -68,22 +66,43 @@ class MainActivity : AppCompatActivity() {
         btnStartStop = findViewById(R.id.btnStartStop)
         btnStopAlarm = findViewById(R.id.btnStopAlarm)
 
-        // 화면 하단에 WebView 동적 추가 (실제 렌더링 및 캡처용)
         val rootLayout = tvCurrentPrice.parent as ViewGroup
         webView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                600
-            ).apply { topMargin = 32 }
+                800
+            ).apply { topMargin = 24 }
+            
+            // 화면을 축소해 더 넓은 영역이 한눈에 보이도록 설정
+            setInitialScale(55)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            // Google Finance 미지원 기기 차단 우회 (PC 데스크톱 크롬 User-Agent 적용)
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
             settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (!isMonitoring) return
-                    // 페이지 로딩 완료 후 시세 숫자가 렌더링될 때까지 3초 대기 후 캡처
+
+                    // 화면을 가리는 하단 고정 검색창/배너 숨기기 + 시세 영역으로 스크롤
+                    view?.evaluateJavascript(
+                        """
+                        (function() {
+                            var fixedEls = document.querySelectorAll('div, footer');
+                            for (var i = 0; i < fixedEls.length; i++) {
+                                var style = window.getComputedStyle(fixedEls[i]);
+                                if (style.position === 'fixed' && parseInt(style.bottom) >= 0) {
+                                    fixedEls[i].style.display = 'none';
+                                }
+                            }
+                            window.scrollTo(0, 120);
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+
                     handler.postDelayed({
                         if (isMonitoring) captureAndRecognizePrice()
                     }, 3000L)
@@ -147,7 +166,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 2. 접속 시 뜨는 WebView 화면을 비트맵 이미지로 캡처
     private fun captureAndRecognizePrice() {
         try {
             if (webView.width <= 0 || webView.height <= 0) return
@@ -156,7 +174,6 @@ class MainActivity : AppCompatActivity() {
             val canvas = Canvas(bitmap)
             webView.draw(canvas)
 
-            // 3. 캡처한 이미지에서 OCR로 선물 가격 텍스트 인식
             val image = InputImage.fromBitmap(bitmap, 0)
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -165,8 +182,8 @@ class MainActivity : AppCompatActivity() {
                     val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     val rawText = visionText.text
 
-                    // S&P 500 선물 가격 형태(예: 5,850.25 또는 7,310.50 등 4자리 이상 소수점 포함 숫자) 추출
-                    val matcher = Pattern.compile("\\b([3-9],?[0-9]{3}\\.[0-9]{2})\\b").matcher(rawText)
+                    // S&P 500 선물 가격 형태(예: 7,310.50 또는 7310.50) 추출
+                    val matcher = Pattern.compile("([3-9],?[0-9]{3}\\.[0-9]{2})").matcher(rawText)
                     var recognizedPrice: Double? = null
 
                     while (matcher.find()) {
@@ -181,13 +198,14 @@ class MainActivity : AppCompatActivity() {
                         tvCurrentPrice.text = "인식 현재가: $recognizedPrice"
                         tvLastUpdate.text = "마지막 캡처 인식: $timeStr"
 
-                        // 4. 미리 설정한 목표가와 비교 후 알람 실행
                         val triggered = if (isAbove) recognizedPrice >= targetPrice else recognizedPrice <= targetPrice
                         if (triggered) {
                             triggerAlarm(recognizedPrice)
                         }
                     } else {
-                        tvLastUpdate.text = "가격 숫자 미인식 ($timeStr) - 화면 로딩 대기 중"
+                        // 디버깅을 위해 인식된 텍스트 일부를 표시
+                        val sample = rawText.replace("\n", " ").take(35)
+                        tvLastUpdate.text = "미인식($timeStr): $sample"
                     }
                 }
                 .addOnFailureListener { e ->
