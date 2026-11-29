@@ -14,15 +14,17 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 
 class MainActivity : AppCompatActivity() {
 
-    // ★ 여기에 Twelve Data API 키(32자리 영문+숫자)를 정확히 입력하세요 ★
-    private val API_KEY = "ee9e118058b745939a0e492f5dcd15bc"
+    // (선택) FMP 무료 API 키가 있으면 입력, 없으면 그대로 두셔도 1순위가 작동합니다
+    private val FMP_API_KEY = "여기에_FMP_API_키_입력"
 
     private lateinit var tvCurrentPrice: TextView
     private lateinit var tvLastUpdate: TextView
@@ -36,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     private var mediaPlayer: MediaPlayer? = null
@@ -47,7 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val checkTask = object : Runnable {
         override fun run() {
             if (!isMonitoring) return
-            fetchPriceAndCheck()
+            fetchFuturesPrice()
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -95,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStartStop.text = "감시 중지"
         etTargetPrice.isEnabled = false
-        tvCurrentPrice.text = "시세 조회 중..."
+        tvCurrentPrice.text = "선물 시세 조회 중..."
 
         if (wakeLock?.isHeld == false) {
             wakeLock?.acquire(12 * 60 * 60 * 1000L)
@@ -119,47 +122,65 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun fetchPriceAndCheck() {
+    private fun fetchFuturesPrice() {
         Thread {
             var fetchedPrice: Double? = null
             var lastError = ""
-            val cleanKey = API_KEY.trim()
-            val symbols = listOf("ES", "SPX")
 
-            for (sym in symbols) {
+            // 1순위: Barchart S&P 500 E-Mini 연속선물 (ES*1) 공개 시세 페이지 파싱
+            try {
+                val req = Request.Builder()
+                    .url("https://barchart.com")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                    .header("Accept", "text/html,application/xhtml+xml")
+                    .build()
+
+                client.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        val html = res.body?.string() ?: ""
+                        // Barchart JSON 데이터 블록 내 lastPrice 추출
+                        val m = Pattern.compile("\"lastPrice\"\\s*:\\s*\"?([0-9,.]+)\"?").matcher(html)
+                        if (m.find()) {
+                            fetchedPrice = m.group(1)?.replace(",", "")?.toDoubleOrNull()
+                        } else {
+                            lastError = "Barchart 패턴 미일치"
+                        }
+                    } else {
+                        lastError = "Barchart HTTP ${res.code}"
+                    }
+                }
+            } catch (e: Exception) {
+                lastError = e.localizedMessage ?: "Barchart Err"
+            }
+
+            // 2순위 (백업): Financial Modeling Prep (FMP) 공식 선물 API (ESUSD)
+            if ((fetchedPrice == null || fetchedPrice!! <= 0) && FMP_API_KEY.length > 10 && !FMP_API_KEY.contains("여기에")) {
                 try {
-                    val req = Request.Builder()
-                        .url("https://twelvedata.com")
-                        .header("Accept", "application/json")
-                        .header("User-Agent", "SP500AlarmApp/1.0")
+                    val fmpReq = Request.Builder()
+                        .url("https://financialmodelingprep.com{FMP_API_KEY.trim()}")
                         .build()
 
-                    client.newCall(req).execute().use { res ->
+                    client.newCall(fmpReq).execute().use { res ->
                         val body = res.body?.string()?.trim() ?: ""
-                        if (body.startsWith("{")) {
-                            val json = JSONObject(body)
-                            if (json.has("price")) {
-                                fetchedPrice = json.getString("price").toDoubleOrNull()
-                            } else if (json.has("message")) {
-                                lastError = json.getString("message").take(45)
-                            } else {
-                                lastError = "JSON: ${body.take(40)}"
+                        if (body.startsWith("[")) {
+                            val arr = JSONArray(body)
+                            if (arr.length() > 0) {
+                                fetchedPrice = arr.getJSONObject(0).getDouble("price")
                             }
                         } else {
-                            lastError = "HTTP ${res.code}: ${body.take(40)}"
+                            lastError = "FMP: ${body.take(40)}"
                         }
                     }
                 } catch (e: Exception) {
-                    lastError = e.localizedMessage ?: "Net Err"
+                    lastError = e.localizedMessage ?: "FMP Err"
                 }
-                if (fetchedPrice != null && fetchedPrice!! > 0) break
             }
 
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             handler.post {
                 if (fetchedPrice != null && fetchedPrice!! > 0) {
                     val currentPrice = fetchedPrice!!
-                    tvCurrentPrice.text = "현재가: $currentPrice"
+                    tvCurrentPrice.text = "선물 현재가: $currentPrice"
                     tvLastUpdate.text = "마지막 확인: $timeStr"
 
                     val triggered = if (isAbove) currentPrice >= targetPrice else currentPrice <= targetPrice
@@ -177,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         if (mediaPlayer?.isPlaying == true) return
 
         btnStopAlarm.visibility = View.VISIBLE
-        Toast.makeText(this, "목표가 돌파! 현재가: $currentPrice", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "선물 목표가 돌파! 현재가: $currentPrice", Toast.LENGTH_LONG).show()
 
         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
