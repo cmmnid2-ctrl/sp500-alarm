@@ -43,13 +43,13 @@ class MainActivity : AppCompatActivity() {
     private var targetPrice: Double = 0.0
     private var isAbove: Boolean = true
 
-    // CME Group 공식 E-Mini S&P 500 선물 페이지
-    private val TARGET_URL = "https://www.cmegroup.com/markets/equities/sp/e-mini-sandp500.html"
+    // Yahoo Finance E-Mini S&P 500 선물 페이지
+    private val TARGET_URL = "https://finance.yahoo.com/quote/ES%3DF/"
 
     private val checkTask = object : Runnable {
         override fun run() {
             if (!isMonitoring) return
-            tvCurrentPrice.text = "CME 페이지 접속 중..."
+            tvCurrentPrice.text = "Yahoo Finance 접속 중..."
             webView.loadUrl(TARGET_URL)
             // 1분(60초)마다 반복 실행
             handler.postDelayed(this, 60_000L)
@@ -79,37 +79,36 @@ class MainActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.loadWithOverviewMode = true
             settings.useWideViewPort = true
-            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            // 모바일 크롬 User-Agent 사용 (리다이렉트 없이 모바일 최적화 시세 카드 노출)
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (!isMonitoring) return
 
-                    // CME 사이트 시세 테이블 로딩 대기(4초) 후 쿠키 팝업 닫기 및 시세 위치로 스크롤
+                    // 시세 영역 렌더링 대기(3.5초) 후 ES=F 메인 시세 제목(h1) 위치로 스크롤 & 광고/배너 숨기기
                     handler.postDelayed({
                         if (!isMonitoring) return@postDelayed
                         view?.evaluateJavascript(
                             """
                             (function() {
-                                var btn = document.getElementById('onetrust-accept-btn-handler');
-                                if (btn) btn.click();
-                                var table = document.querySelector('table');
-                                if (table) {
-                                    table.scrollIntoView({behavior: 'instant', block: 'center'});
+                                var h1 = document.querySelector('h1');
+                                if (h1) {
+                                    h1.scrollIntoView({behavior: 'instant', block: 'start'});
                                 } else {
-                                    window.scrollTo(0, 450);
+                                    window.scrollTo(0, 280);
                                 }
                             })();
                             """.trimIndent(),
                             null
                         )
 
-                        // 스크롤 반영 후 1.5초 뒤 화면 캡처 및 OCR 실행
+                        // 스크롤 반영 후 1초 뒤 캡처 및 OCR 실행
                         handler.postDelayed({
                             if (isMonitoring) captureAndRecognizePrice()
-                        }, 1500L)
-                    }, 4000L)
+                        }, 1000L)
+                    }, 3500L)
                 }
             }
         }
@@ -186,7 +185,7 @@ class MainActivity : AppCompatActivity() {
                     val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     val rawText = visionText.text
 
-                    // CME 시세 표의 선물 가격 형태(예: 7,310.50 또는 7310.50 등 소수점 2자리 숫자) 추출
+                    // 야후 파이낸스 ES=F 시세 숫자(예: 7,308.25 또는 7308.25) 추출
                     val matcher = Pattern.compile("([3-9],?[0-9]{3}\\.[0-9]{2})").matcher(rawText)
                     var recognizedPrice: Double? = null
 
@@ -199,7 +198,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (recognizedPrice != null) {
-                        tvCurrentPrice.text = "CME 현재가: $recognizedPrice"
+                        tvCurrentPrice.text = "ES=F 현재가: $recognizedPrice"
                         tvLastUpdate.text = "마지막 캡처 인식: $timeStr"
 
                         val triggered = if (isAbove) recognizedPrice >= targetPrice else recognizedPrice <= targetPrice
@@ -223,7 +222,7 @@ class MainActivity : AppCompatActivity() {
         if (mediaPlayer?.isPlaying == true) return
 
         btnStopAlarm.visibility = View.VISIBLE
-        Toast.makeText(this, "CME 선물 목표가 돌파! 인식가: $currentPrice", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "ES=F 목표가 돌파! 인식가: $currentPrice", Toast.LENGTH_LONG).show()
 
         val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
