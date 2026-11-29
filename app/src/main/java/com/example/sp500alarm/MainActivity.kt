@@ -14,10 +14,10 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 
 class MainActivity : AppCompatActivity() {
 
@@ -31,8 +31,9 @@ class MainActivity : AppCompatActivity() {
     private var isMonitoring = false
     private val handler = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     private var mediaPlayer: MediaPlayer? = null
@@ -118,46 +119,58 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchPriceAndCheck() {
         Thread {
-            val urls = listOf(
-                "https://yahoo.com",
-                "https://yahoo.com"
-            )
-
             var fetchedPrice: Double? = null
             var lastError = ""
 
-            for (url in urls) {
+            // 1순위: CNBC S&P 500 선물 (@SP.1) 공개 시세 API (JSON 보장, 차단 없음)
+            try {
+                val cnbcReq = Request.Builder()
+                    .url("https://cnbc.com")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .build()
+
+                client.newCall(cnbcReq).execute().use { res ->
+                    if (res.isSuccessful) {
+                        val body = res.body?.string() ?: ""
+                        val m = Pattern.compile("\"last\"\\s*:\\s*\"([0-9,.]+)\"").matcher(body)
+                        if (m.find()) {
+                            fetchedPrice = m.group(1)?.replace(",", "")?.toDoubleOrNull()
+                        }
+                    } else {
+                        lastError = "CNBC ${res.code}"
+                    }
+                }
+            } catch (e: Exception) {
+                lastError = e.localizedMessage ?: "CNBC Err"
+            }
+
+            // 2순위 (백업): Yahoo Finance 웹페이지 HTML에서 regularMarketPrice 직접 추출
+            if (fetchedPrice == null) {
                 try {
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                        .header("Accept", "application/json")
+                    val yahooReq = Request.Builder()
+                        .url("https://yahoo.com")
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                         .build()
 
-                    client.newCall(request).execute().use { response ->
-                        if (response.isSuccessful) {
-                            val body = response.body?.string() ?: ""
-                            val json = JSONObject(body)
-                            val meta = json.getJSONObject("chart")
-                                .getJSONArray("result")
-                                .getJSONObject(0)
-                                .getJSONObject("meta")
-
-                            fetchedPrice = meta.getDouble("regularMarketPrice")
+                    client.newCall(yahooReq).execute().use { res ->
+                        if (res.isSuccessful) {
+                            val html = res.body?.string() ?: ""
+                            val m = Pattern.compile("\"regularMarketPrice\"\\s*:\\s*\\{\"raw\"\\s*:\\s*([0-9.]+)").matcher(html)
+                            if (m.find()) {
+                                fetchedPrice = m.group(1)?.toDoubleOrNull()
+                            }
                         } else {
-                            lastError = "HTTP ${response.code}"
+                            lastError = "Yahoo ${res.code}"
                         }
                     }
                 } catch (e: Exception) {
-                    lastError = e.localizedMessage ?: "Network Error"
+                    lastError = e.localizedMessage ?: "Yahoo Err"
                 }
-
-                if (fetchedPrice != null) break
             }
 
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             handler.post {
-                if (fetchedPrice != null) {
+                if (fetchedPrice != null && fetchedPrice!! > 0) {
                     val currentPrice = fetchedPrice!!
                     tvCurrentPrice.text = "현재가: $currentPrice"
                     tvLastUpdate.text = "마지막 확인: $timeStr"
