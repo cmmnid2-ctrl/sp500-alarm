@@ -14,12 +14,15 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
-import java.util.regex.Pattern
 
 class MainActivity : AppCompatActivity() {
+
+    // ★ 아래 따옴표 안에 Twelve Data에서 복사한 API 키를 붙여넣으세요 ★
+    private val API_KEY = "ee9e118058b745939a0e492f5dcd15bc"
 
     private lateinit var tvCurrentPrice: TextView
     private lateinit var tvLastUpdate: TextView
@@ -33,7 +36,6 @@ class MainActivity : AppCompatActivity() {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
-        .followRedirects(true)
         .build()
 
     private var mediaPlayer: MediaPlayer? = null
@@ -121,55 +123,29 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var fetchedPrice: Double? = null
             var lastError = ""
+            val symbols = listOf("ES", "SPX")
 
-            // 1순위: Stooq S&P 500 선물 (es.f) 공식 CSV 피드 (429 차단 없음)
-            try {
-                val stooqReq = Request.Builder()
-                    .url("https://stooq.com")
-                    .header("User-Agent", "Mozilla/5.0")
-                    .build()
-
-                client.newCall(stooqReq).execute().use { res ->
-                    if (res.isSuccessful) {
-                        val csv = res.body?.string() ?: ""
-                        val lines = csv.trim().lines()
-                        if (lines.size >= 2) {
-                            val cols = lines[1].split(",")
-                            // Symbol,Date,Time,Open,High,Low,Close,Volume -> index 6이 현재가(Close)
-                            if (cols.size >= 7) {
-                                fetchedPrice = cols[6].trim().toDoubleOrNull()
-                            }
-                        }
-                    } else {
-                        lastError = "Stooq ${res.code}"
-                    }
-                }
-            } catch (e: Exception) {
-                lastError = e.localizedMessage ?: "Stooq Err"
-            }
-
-            // 2순위 (백업): MarketWatch S&P 500 E-Mini 선물 웹페이지 파싱
-            if (fetchedPrice == null) {
+            for (sym in symbols) {
                 try {
-                    val mwReq = Request.Builder()
-                        .url("https://marketwatch.com")
-                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    val req = Request.Builder()
+                        .url("https://twelvedata.com")
                         .build()
 
-                    client.newCall(mwReq).execute().use { res ->
-                        if (res.isSuccessful) {
-                            val html = res.body?.string() ?: ""
-                            val m = Pattern.compile("name=\"price\"\\s+content=\"([0-9,.]+)\"").matcher(html)
-                            if (m.find()) {
-                                fetchedPrice = m.group(1)?.replace(",", "")?.toDoubleOrNull()
-                            }
+                    client.newCall(req).execute().use { res ->
+                        val body = res.body?.string() ?: ""
+                        val json = JSONObject(body)
+                        if (json.has("price")) {
+                            fetchedPrice = json.getString("price").toDoubleOrNull()
+                        } else if (json.has("message")) {
+                            lastError = json.getString("message").take(30)
                         } else {
-                            lastError = "MW ${res.code}"
+                            lastError = "HTTP ${res.code}"
                         }
                     }
                 } catch (e: Exception) {
-                    lastError = e.localizedMessage ?: "MW Err"
+                    lastError = e.localizedMessage ?: "Net Err"
                 }
+                if (fetchedPrice != null && fetchedPrice!! > 0) break
             }
 
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
