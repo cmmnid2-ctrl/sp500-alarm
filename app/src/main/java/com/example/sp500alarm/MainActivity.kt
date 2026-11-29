@@ -122,49 +122,53 @@ class MainActivity : AppCompatActivity() {
             var fetchedPrice: Double? = null
             var lastError = ""
 
-            // 1순위: CNBC S&P 500 선물 (@SP.1) 공개 시세 API (JSON 보장, 차단 없음)
+            // 1순위: Stooq S&P 500 선물 (es.f) 공식 CSV 피드 (429 차단 없음)
             try {
-                val cnbcReq = Request.Builder()
-                    .url("https://cnbc.com")
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                val stooqReq = Request.Builder()
+                    .url("https://stooq.com")
+                    .header("User-Agent", "Mozilla/5.0")
                     .build()
 
-                client.newCall(cnbcReq).execute().use { res ->
+                client.newCall(stooqReq).execute().use { res ->
                     if (res.isSuccessful) {
-                        val body = res.body?.string() ?: ""
-                        val m = Pattern.compile("\"last\"\\s*:\\s*\"([0-9,.]+)\"").matcher(body)
-                        if (m.find()) {
-                            fetchedPrice = m.group(1)?.replace(",", "")?.toDoubleOrNull()
+                        val csv = res.body?.string() ?: ""
+                        val lines = csv.trim().lines()
+                        if (lines.size >= 2) {
+                            val cols = lines[1].split(",")
+                            // Symbol,Date,Time,Open,High,Low,Close,Volume -> index 6이 현재가(Close)
+                            if (cols.size >= 7) {
+                                fetchedPrice = cols[6].trim().toDoubleOrNull()
+                            }
                         }
                     } else {
-                        lastError = "CNBC ${res.code}"
+                        lastError = "Stooq ${res.code}"
                     }
                 }
             } catch (e: Exception) {
-                lastError = e.localizedMessage ?: "CNBC Err"
+                lastError = e.localizedMessage ?: "Stooq Err"
             }
 
-            // 2순위 (백업): Yahoo Finance 웹페이지 HTML에서 regularMarketPrice 직접 추출
+            // 2순위 (백업): MarketWatch S&P 500 E-Mini 선물 웹페이지 파싱
             if (fetchedPrice == null) {
                 try {
-                    val yahooReq = Request.Builder()
-                        .url("https://yahoo.com")
+                    val mwReq = Request.Builder()
+                        .url("https://marketwatch.com")
                         .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                         .build()
 
-                    client.newCall(yahooReq).execute().use { res ->
+                    client.newCall(mwReq).execute().use { res ->
                         if (res.isSuccessful) {
                             val html = res.body?.string() ?: ""
-                            val m = Pattern.compile("\"regularMarketPrice\"\\s*:\\s*\\{\"raw\"\\s*:\\s*([0-9.]+)").matcher(html)
+                            val m = Pattern.compile("name=\"price\"\\s+content=\"([0-9,.]+)\"").matcher(html)
                             if (m.find()) {
-                                fetchedPrice = m.group(1)?.toDoubleOrNull()
+                                fetchedPrice = m.group(1)?.replace(",", "")?.toDoubleOrNull()
                             }
                         } else {
-                            lastError = "Yahoo ${res.code}"
+                            lastError = "MW ${res.code}"
                         }
                     }
                 } catch (e: Exception) {
-                    lastError = e.localizedMessage ?: "Yahoo Err"
+                    lastError = e.localizedMessage ?: "MW Err"
                 }
             }
 
