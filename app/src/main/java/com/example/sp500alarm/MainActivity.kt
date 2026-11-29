@@ -1,15 +1,23 @@
-package com.example.sp500alarm // 본인 패키지명으로 변경하세요
+package com.example.sp500alarm
 
 import android.Manifest
-import android.content.*
+import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.*
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.*
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -21,23 +29,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStopAlarm: Button
 
     private var isMonitoring = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
 
-    private val uiReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val price = intent?.getDoubleExtra("PRICE", 0.0) ?: 0.0
-            val time = intent?.getStringExtra("TIME") ?: ""
-            val alarmTriggered = intent?.getBooleanExtra("ALARM_TRIGGERED", false) ?: false
+    private var mediaPlayer: MediaPlayer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
-            if (price > 0) {
-                tvCurrentPrice.text = "현재가: $price"
-            }
-            if (time.isNotEmpty()) {
-                tvLastUpdate.text = "마지막 확인: $time"
-            }
-            if (alarmTriggered) {
-                btnStopAlarm.visibility = View.VISIBLE
-                Toast.makeText(this@MainActivity, "목표 가격 도달! ($price)", Toast.LENGTH_LONG).show()
-            }
+    private var targetPrice: Double = 0.0
+    private var isAbove: Boolean = true
+
+    private val checkTask = object : Runnable {
+        override fun run() {
+            if (!isMonitoring) return
+            fetchPriceAndCheck()
+            handler.postDelayed(this, 60_000L)
         }
     }
 
@@ -52,6 +60,9 @@ class MainActivity : AppCompatActivity() {
         btnStartStop = findViewById(R.id.btnStartStop)
         btnStopAlarm = findViewById(R.id.btnStopAlarm)
 
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SP500Alarm::Lock")
+
         requestNotificationPermission()
 
         btnStartStop.setOnClickListener {
@@ -63,45 +74,132 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStopAlarm.setOnClickListener {
-            val stopAlarmIntent = Intent(this, PriceMonitorService::class.java).apply {
-                action = PriceMonitorService.ACTION_STOP_ALARM
-            }
-            startService(stopAlarmIntent)
+            stopAlarmSound()
             btnStopAlarm.visibility = View.GONE
         }
     }
 
     private fun startMonitoring() {
-        val targetStr = etTargetPrice.text.toString()
-        val targetPrice = targetStr.toDoubleOrNull()
-
-        if (targetPrice == null || targetPrice <= 0) {
+        val target = etTargetPrice.text.toString().toDoubleOrNull()
+        if (target == null || target <= 0) {
             Toast.makeText(this, "올바른 목표 가격을 입력하세요.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val serviceIntent = Intent(this, PriceMonitorService::class.java).apply {
-            putExtra("TARGET_PRICE", targetPrice)
-            putExtra("IS_ABOVE", rbAbove.isChecked)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
-        }
-
+        targetPrice = target
+        isAbove = rbAbove.isChecked
         isMonitoring = true
+
         btnStartStop.text = "감시 중지"
         etTargetPrice.isEnabled = false
+        tvCurrentPrice.text = "시세 조회 중..."
+
+        if (wakeLock?.isHeld == false) {
+            wakeLock?.acquire(12 * 60 * 60 * 1000L)
+        }
+
+        handler.post(checkTask)
     }
 
     private fun stopMonitoring() {
-        stopService(Intent(this, PriceMonitorService::class.java))
         isMonitoring = false
+        handler.removeCallbacks(checkTask)
+        stopAlarmSound()
+
         btnStartStop.text = "감시 시작"
         etTargetPrice.isEnabled = true
         btnStopAlarm.visibility = View.GONE
+        tvCurrentPrice.text = "Price: Stopped"
+
+        if (wakeLock?.isHeld == true) {
+            wakeLock?.release()
+        }
+    }
+
+    private fun fetchPriceAndCheck() {
+        Thread {
+            val urls = listOf(
+                "https://yahoo.com",
+                "https://yahoo.com"
+            )
+
+            var fetchedPrice: Double? = null
+            var lastError = ""
+
+            for (url in urls) {
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                        .header("Accept", "application/json")
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val body = response.body?.string() ?: ""
+                            val json = JSONObject(body)
+                            val meta = json.getJSONObject("chart")
+                                .getJSONArray("result")
+                                .getJSONObject(0)
+                                .getJSONObject("meta")
+
+                            fetchedPrice = meta.getDouble("regularMarketPrice")
+                        } else {
+                            lastError = "HTTP ${response.code}"
+                        }
+                    }
+                } catch (e: Exception) {
+                    lastError = e.localizedMessage ?: "Network Error"
+                }
+
+                if (fetchedPrice != null) break
+            }
+
+            val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            handler.post {
+                if (fetchedPrice != null) {
+                    val currentPrice = fetchedPrice!!
+                    tvCurrentPrice.text = "현재가: $currentPrice"
+                    tvLastUpdate.text = "마지막 확인: $timeStr"
+
+                    val triggered = if (isAbove) currentPrice >= targetPrice else currentPrice <= targetPrice
+                    if (triggered) {
+                        triggerAlarm(currentPrice)
+                    }
+                } else {
+                    tvLastUpdate.text = "조회 실패 ($lastError) - $timeStr"
+                }
+            }
+        }.start()
+    }
+
+    private fun triggerAlarm(currentPrice: Double) {
+        if (mediaPlayer?.isPlaying == true) return
+
+        btnStopAlarm.visibility = View.VISIBLE
+        Toast.makeText(this, "목표가 돌파! 현재가: $currentPrice", Toast.LENGTH_LONG).show()
+
+        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+
+        mediaPlayer = MediaPlayer().apply {
+            setDataSource(applicationContext, alarmUri)
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            isLooping = true
+            prepare()
+            start()
+        }
+    }
+
+    private fun stopAlarmSound() {
+        mediaPlayer?.stop()
+        mediaPlayer?.release()
+        mediaPlayer = null
     }
 
     private fun requestNotificationPermission() {
@@ -114,18 +212,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        val filter = IntentFilter(PriceMonitorService.ACTION_UPDATE_UI)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(uiReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(uiReceiver, filter)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        unregisterReceiver(uiReceiver)
+    override fun onDestroy() {
+        isMonitoring = false
+        handler.removeCallbacks(checkTask)
+        stopAlarmSound()
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        super.onDestroy()
     }
 }
